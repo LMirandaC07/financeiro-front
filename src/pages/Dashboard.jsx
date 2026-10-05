@@ -1,614 +1,435 @@
-/* ========================= DASHBOARD.JSX ========================= */
-
-import { useState, useEffect } from 'react'
-import axios from 'axios'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-
-const API = 'https://financeiro-api-production-aa9b.up.railway.app'
-
+import { api, clearSession, errorMessage } from '../api'
+import Brand from '../components/Brand'
+const money = (value) =>
+  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+    Number(value) || 0,
+  )
+const today = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const dateLabel = (value) => {
+  const parts = String(value || '')
+    .slice(0, 10)
+    .split('-')
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : 'Sem data'
+}
 export default function Dashboard() {
-  const [resumo, setResumo] = useState(null)
-  const [transacoes, setTransacoes] = useState([])
-  const [descricao, setDescricao] = useState('')
-  const [valor, setValor] = useState('')
-  const [tipo, setTipo] = useState('RECEITA')
-  const [categoria, setCategoria] = useState('')
-  const [data, setData] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [tab, setTab] = useState('todas')
-
+  const [summary, setSummary] = useState(null)
+  const [transactions, setTransactions] = useState([])
+  const [status, setStatus] = useState('loading')
+  const [error, setError] = useState('')
+  const [formError, setFormError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [type, setType] = useState('DESPESA')
+  const [filter, setFilter] = useState('TODAS')
+  const [query, setQuery] = useState('')
+  const descriptionRef = useRef(null)
   const navigate = useNavigate()
-
-  const token = localStorage.getItem('token')
-  const nome = localStorage.getItem('nome')
-
-  const headers = {
-    Authorization: `Bearer ${token}`
-  }
-
+  const name = localStorage.getItem('nome') || 'Você'
+  const load = useCallback(
+    async (signal) => {
+      setStatus('loading')
+      setError('')
+      try {
+        const [r, t] = await Promise.all([
+          api.get('/api/transacoes/resumo', { signal }),
+          api.get('/api/transacoes', { signal }),
+        ])
+        setSummary(r.data)
+        setTransactions(Array.isArray(t.data) ? t.data : [])
+        setStatus('ready')
+      } catch (err) {
+        if (signal?.aborted) return
+        if (err.response?.status === 401) {
+          clearSession()
+          navigate('/')
+          return
+        }
+        setError(
+          errorMessage(err, 'Não foi possível carregar suas transações.'),
+        )
+        setStatus('error')
+      }
+    },
+    [navigate],
+  )
   useEffect(() => {
-    if (!token) {
+    if (!localStorage.getItem('token')) {
       navigate('/')
       return
     }
-
-    buscarDados()
-  }, [])
-
-  async function buscarDados() {
+    const controller = new AbortController()
+    load(controller.signal)
+    return () => controller.abort()
+  }, [load, navigate])
+  async function add(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const fields = Object.fromEntries(new FormData(form))
+    setBusy(true)
+    setFormError('')
+    setSuccess('')
     try {
-      const [r, t] = await Promise.all([
-        axios.get(`${API}/api/transacoes/resumo`, { headers }),
-        axios.get(`${API}/api/transacoes`, { headers })
-      ])
-
-      setResumo(r.data)
-      setTransacoes(t.data)
-    } catch {
-      navigate('/')
-    }
-  }
-
-  async function handleAdd(e) {
-    e.preventDefault()
-    setLoading(true)
-
-    try {
-      await axios.post(
-        `${API}/api/transacoes`,
-        {
-          descricao,
-          valor: parseFloat(valor),
-          tipo,
-          categoria,
-          data
-        },
-        { headers }
+      await api.post('/api/transacoes', {
+        ...fields,
+        descricao: fields.descricao.trim(),
+        valor: Number(fields.valor),
+        tipo: type,
+      })
+      form.reset()
+      setSuccess('Transação registrada com sucesso.')
+      await load()
+    } catch (err) {
+      if (err.response?.status === 401) {
+        clearSession()
+        navigate('/')
+        return
+      }
+      setFormError(
+        errorMessage(
+          err,
+          'Não foi possível salvar a transação. Tente novamente.',
+        ),
       )
-
-      setDescricao('')
-      setValor('')
-      setCategoria('')
-      setData('')
-
-      await buscarDados()
     } finally {
-      setLoading(false)
+      setBusy(false)
     }
   }
-
-  function handleLogout() {
-    localStorage.clear()
-    navigate('/')
-  }
-
-  const filtradas =
-    tab === 'todas'
-      ? transacoes
-      : transacoes.filter(t => t.tipo === tab.toUpperCase())
-
-  const fmt = v =>
-    new Intl.NumberFormat('pt-BR', {
-      style: 'currency',
-      currency: 'BRL'
-    }).format(v)
-
+  const filtered = transactions
+    .filter(
+      (t) =>
+        (filter === 'TODAS' || t.tipo === filter) &&
+        `${t.descricao} ${t.categoria || ''}`
+          .toLocaleLowerCase('pt-BR')
+          .includes(query.toLocaleLowerCase('pt-BR')),
+    )
+    .sort((a, b) => String(b.data).localeCompare(String(a.data)))
+  const expenses = transactions
+    .filter((t) => t.tipo === 'DESPESA')
+    .reduce((sum, t) => sum + Number(t.valor), 0)
+  const categories = Object.entries(
+    transactions
+      .filter((t) => t.tipo === 'DESPESA')
+      .reduce((groups, t) => {
+        const key = t.categoria || 'Sem categoria'
+        groups[key] = (groups[key] || 0) + Number(t.valor)
+        return groups
+      }, {}),
+  )
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
   return (
-    <>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Sans:wght@300;400;500;700&display=swap');
-
-        * {
-          margin: 0;
-          padding: 0;
-          box-sizing: border-box;
-        }
-
-        body {
-          background: #f5f7fb;
-          font-family: 'DM Sans', sans-serif;
-        }
-
-        .dash {
-          min-height: 100vh;
-          background: #f5f7fb;
-        }
-
-        .nav {
-          height: 70px;
-          background: rgba(255,255,255,0.9);
-          backdrop-filter: blur(10px);
-          border-bottom: 1px solid #e5e7eb;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          padding: 0 40px;
-          position: sticky;
-          top: 0;
-          z-index: 100;
-        }
-
-        .nav-brand {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-        }
-
-        .nav-icon {
-          width: 40px;
-          height: 40px;
-          background: linear-gradient(135deg, #d4af37, #f5d76e);
-          border-radius: 12px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 18px;
-        }
-
-        .nav-name {
-          font-family: 'Syne', sans-serif;
-          font-size: 22px;
-          font-weight: 800;
-          color: #111827;
-        }
-
-        .nav-right {
-          display: flex;
-          align-items: center;
-          gap: 16px;
-        }
-
-        .nav-user {
-          color: #6b7280;
-          font-size: 14px;
-        }
-
-        .nav-user span {
-          color: #111827;
-          font-weight: 700;
-        }
-
-        .logout-btn {
-          border: none;
-          padding: 10px 18px;
-          border-radius: 10px;
-          background: #111827;
-          color: white;
-          cursor: pointer;
-          font-weight: 600;
-        }
-
-        .main {
-          max-width: 1400px;
-          margin: auto;
-          padding: 40px;
-        }
-
-        .page-header {
-          margin-bottom: 30px;
-        }
-
-        .page-header h1 {
-          font-family: 'Syne', sans-serif;
-          font-size: 42px;
-          color: #111827;
-          margin-bottom: 8px;
-        }
-
-        .page-header p {
-          color: #6b7280;
-        }
-
-        .summary {
-          display: grid;
-          grid-template-columns: repeat(3,1fr);
-          gap: 20px;
-          margin-bottom: 30px;
-        }
-
-        .summary-card {
-          background: white;
-          border-radius: 20px;
-          padding: 28px;
-          box-shadow: 0 4px 20px rgba(0,0,0,0.04);
-        }
-
-        .summary-label {
-          font-size: 13px;
-          color: #6b7280;
-          margin-bottom: 10px;
-        }
-
-        .summary-value {
-          font-family: 'Syne', sans-serif;
-          font-size: 32px;
-          font-weight: 800;
-        }
-
-        .receitas .summary-value {
-          color: #10b981;
-        }
-
-        .despesas .summary-value {
-          color: #ef4444;
-        }
-
-        .saldo .summary-value {
-          color: #d4af37;
-        }
-
-        .grid {
-          display: grid;
-          grid-template-columns: 380px 1fr;
-          gap: 22px;
-        }
-
-        .form-card,
-        .trans-card {
-          background: white;
-          border-radius: 20px;
-          padding: 28px;
-          box-shadow: 0 4px 20px rgba(0,0,0,0.04);
-        }
-
-        .card-title {
-          font-family: 'Syne', sans-serif;
-          font-size: 20px;
-          font-weight: 700;
-          color: #111827;
-          margin-bottom: 24px;
-        }
-
-        .tipo-toggle {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 10px;
-          margin-bottom: 20px;
-        }
-
-        .tipo-btn {
-          padding: 12px;
-          border-radius: 12px;
-          border: none;
-          background: #f3f4f6;
-          cursor: pointer;
-          font-weight: 700;
-        }
-
-        .active-receita {
-          background: #dcfce7;
-          color: #15803d;
-        }
-
-        .active-despesa {
-          background: #fee2e2;
-          color: #dc2626;
-        }
-
-        .field {
-          margin-bottom: 16px;
-        }
-
-        .field label {
-          display: block;
-          margin-bottom: 8px;
-          font-size: 13px;
-          color: #374151;
-          font-weight: 600;
-        }
-
-        .field input,
-        .field select {
-          width: 100%;
-          padding: 14px;
-          border-radius: 12px;
-          border: 1px solid #d1d5db;
-          background: #f9fafb;
-          outline: none;
-        }
-
-        .field input:focus,
-        .field select:focus {
-          border-color: #d4af37;
-          background: white;
-        }
-
-        .add-btn {
-          width: 100%;
-          border: none;
-          border-radius: 12px;
-          padding: 15px;
-          background: linear-gradient(135deg, #d4af37, #f5d76e);
-          color: #111827;
-          font-family: 'Syne', sans-serif;
-          font-weight: 800;
-          cursor: pointer;
-          margin-top: 10px;
-        }
-
-        .trans-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          margin-bottom: 20px;
-        }
-
-        .tabs {
-          display: flex;
-          gap: 8px;
-        }
-
-        .tab-btn {
-          border: none;
-          padding: 10px 16px;
-          border-radius: 10px;
-          background: #f3f4f6;
-          cursor: pointer;
-          font-weight: 600;
-        }
-
-        .tab-btn.active {
-          background: #111827;
-          color: white;
-        }
-
-        .trans-list {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-        }
-
-        .trans-item {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          background: #f9fafb;
-          border-radius: 14px;
-          padding: 16px;
-        }
-
-        .trans-left {
-          display: flex;
-          align-items: center;
-          gap: 14px;
-        }
-
-        .trans-dot {
-          width: 10px;
-          height: 10px;
-          border-radius: 50%;
-        }
-
-        .trans-desc {
-          color: #111827;
-          font-weight: 700;
-          margin-bottom: 4px;
-        }
-
-        .trans-meta {
-          color: #6b7280;
-          font-size: 13px;
-        }
-
-        .trans-val {
-          font-family: 'Syne', sans-serif;
-          font-size: 18px;
-          font-weight: 800;
-        }
-
-        .empty {
-          padding: 40px;
-          text-align: center;
-          color: #6b7280;
-        }
-
-        @media (max-width: 1024px) {
-          .grid {
-            grid-template-columns: 1fr;
-          }
-
-          .summary {
-            grid-template-columns: 1fr;
-          }
-        }
-      `}</style>
-
-      <div className="dash">
-        <nav className="nav">
-          <div className="nav-brand">
-            <div className="nav-icon">💰</div>
-            <div className="nav-name">FinanceApp</div>
+    <div className="app-layout">
+      <aside className="sidebar">
+        <Brand />
+        <span className="eyebrow sidebar-caption">SEU ESPAÇO</span>
+        <a className="nav-active" href="#overview">
+          ▦ <span>Visão geral</span>
+        </a>
+        <a href="#transactions">
+          ↔ <span>Transações</span>
+        </a>
+        <a href="#new-transaction">
+          ＋ <span>Novo registro</span>
+        </a>
+        <div className="sidebar-bottom">
+          <div className="avatar">{name.slice(0, 1).toUpperCase()}</div>
+          <div>
+            <strong>{name}</strong>
+            <small>Minha conta</small>
           </div>
-
-          <div className="nav-right">
-            <div className="nav-user">
-              Olá, <span>{nome}</span>
+          <button
+            onClick={() => {
+              clearSession()
+              navigate('/')
+            }}
+            aria-label="Sair da conta"
+          >
+            ↪
+          </button>
+        </div>
+      </aside>
+      <main className="dashboard" id="overview">
+        <header className="topbar">
+          <span>
+            Meu painel <span className="muted">/ Visão geral</span>
+          </span>
+          <span className="date">
+            {new Intl.DateTimeFormat('pt-BR', {
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            }).format(new Date())}
+          </span>
+        </header>
+        <div className="dashboard-content">
+          <div className="page-heading">
+            <div>
+              <span className="eyebrow">CADA REGISTRO CONTA</span>
+              <h1>Suas finanças, em perspectiva.</h1>
+              <p>
+                Olá, {name.split(' ')[0]}. Acompanhe o que entra e o que sai.
+              </p>
             </div>
-
-            <button className="logout-btn" onClick={handleLogout}>
-              Sair
+            <button
+              className="primary"
+              onClick={() => {
+                descriptionRef.current?.focus()
+                descriptionRef.current?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'center',
+                })
+              }}
+            >
+              ＋ Nova transação
             </button>
           </div>
-        </nav>
-
-        <div className="main">
-          <div className="page-header">
-            <h1>Dashboard</h1>
-            <p>Gerencie suas finanças com clareza</p>
-          </div>
-
-          {resumo && (
-            <div className="summary">
-              <div className="summary-card receitas">
-                <div className="summary-label">Receitas</div>
-                <div className="summary-value">
-                  {fmt(resumo.totalReceitas)}
-                </div>
-              </div>
-
-              <div className="summary-card despesas">
-                <div className="summary-label">Despesas</div>
-                <div className="summary-value">
-                  {fmt(resumo.totalDespesas)}
-                </div>
-              </div>
-
-              <div className="summary-card saldo">
-                <div className="summary-label">Saldo Atual</div>
-                <div className="summary-value">
-                  {fmt(resumo.saldo)}
-                </div>
-              </div>
+          {error && (
+            <div className="notice error" role="alert">
+              {error} <button onClick={() => load()}>Tentar novamente</button>
             </div>
           )}
-
-          <div className="grid">
-            <div className="form-card">
-              <div className="card-title">Nova Transação</div>
-
-              <div className="tipo-toggle">
-                <button
-                  className={`tipo-btn ${
-                    tipo === 'RECEITA' ? 'active-receita' : ''
-                  }`}
-                  onClick={() => setTipo('RECEITA')}
-                >
-                  Receita
-                </button>
-
-                <button
-                  className={`tipo-btn ${
-                    tipo === 'DESPESA' ? 'active-despesa' : ''
-                  }`}
-                  onClick={() => setTipo('DESPESA')}
-                >
-                  Despesa
-                </button>
+          <section
+            className="summary"
+            aria-label="Resumo financeiro"
+            aria-busy={status === 'loading'}
+          >
+            {[
+              ['Saldo disponível', summary?.saldo, 'balance', '↗'],
+              ['Receitas', summary?.totalReceitas, 'income', '↓'],
+              ['Despesas', summary?.totalDespesas, 'expense', '↑'],
+            ].map(([label, value, className, icon]) => (
+              <article className={`summary-card ${className}`} key={label}>
+                <div className="summary-top">
+                  <span>{label}</span>
+                  <span className="metric-icon" aria-hidden="true">
+                    {icon}
+                  </span>
+                </div>
+                <strong>{value == null ? '—' : money(value)}</strong>
+                <small>
+                  {status === 'loading'
+                    ? 'Atualizando…'
+                    : 'Total dos seus registros'}
+                </small>
+              </article>
+            ))}
+          </section>
+          <div className="content-grid">
+            <section className="panel transaction-panel" id="transactions">
+              <div className="section-heading">
+                <div>
+                  <h2>Suas transações</h2>
+                  <p>Um histórico das suas movimentações.</p>
+                </div>
+                <span className="counter">{transactions.length} registros</span>
               </div>
-
-              <form onSubmit={handleAdd}>
-                <div className="field">
-                  <label>Descrição</label>
-
-                  <input
-                    placeholder="Ex: Salário"
-                    value={descricao}
-                    onChange={e => setDescricao(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="field">
-                  <label>Valor</label>
-
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0,00"
-                    value={valor}
-                    onChange={e => setValor(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="field">
-                  <label>Categoria</label>
-
-                  <input
-                    placeholder="Ex: Alimentação"
-                    value={categoria}
-                    onChange={e => setCategoria(e.target.value)}
-                  />
-                </div>
-
-                <div className="field">
-                  <label>Data</label>
-
-                  <input
-                    type="date"
-                    value={data}
-                    onChange={e => setData(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <button
-                  className="add-btn"
-                  type="submit"
-                  disabled={loading}
-                >
-                  {loading ? 'Adicionando...' : '+ Adicionar'}
-                </button>
-              </form>
-            </div>
-
-            <div className="trans-card">
-              <div className="trans-header">
-                <div className="card-title">Transações</div>
-
-                <div className="tabs">
-                  {['todas', 'receita', 'despesa'].map(t => (
+              <div className="transaction-tools">
+                <div className="filter-group" aria-label="Filtrar por tipo">
+                  {[
+                    ['TODAS', 'Todas'],
+                    ['RECEITA', 'Receitas'],
+                    ['DESPESA', 'Despesas'],
+                  ].map(([value, label]) => (
                     <button
-                      key={t}
-                      className={`tab-btn ${tab === t ? 'active' : ''}`}
-                      onClick={() => setTab(t)}
+                      key={value}
+                      className={filter === value ? 'selected' : ''}
+                      aria-pressed={filter === value}
+                      onClick={() => setFilter(value)}
                     >
-                      {t}
+                      {label}
                     </button>
                   ))}
                 </div>
+                <input
+                  className="search"
+                  aria-label="Buscar transações"
+                  placeholder="Buscar transação…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
               </div>
-
-              <div className="trans-list">
-                {filtradas.length === 0 ? (
-                  <div className="empty">
-                    Nenhuma transação encontrada.
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Descrição</th>
+                      <th>Data</th>
+                      <th>Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((t) => (
+                      <tr key={t.id}>
+                        <td>
+                          <div className="transaction-name">
+                            <span
+                              className={`transaction-icon ${t.tipo === 'RECEITA' ? 'income' : 'expense'}`}
+                              aria-hidden="true"
+                            >
+                              {t.tipo === 'RECEITA' ? '↓' : '↑'}
+                            </span>
+                            <div>
+                              <strong>{t.descricao}</strong>
+                              <small>
+                                {t.categoria || 'Sem categoria'} ·{' '}
+                                {t.tipo === 'RECEITA' ? 'Receita' : 'Despesa'}
+                              </small>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="muted">{dateLabel(t.data)}</td>
+                        <td
+                          className={
+                            t.tipo === 'RECEITA' ? 'positive' : 'negative'
+                          }
+                        >
+                          {t.tipo === 'RECEITA' ? '+' : '−'} {money(t.valor)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {filtered.length === 0 && (
+                <div className="empty-state">
+                  <span aria-hidden="true">↔</span>
+                  <h3>
+                    {status === 'loading'
+                      ? 'Carregando movimentações…'
+                      : status === 'error'
+                        ? 'Dados indisponíveis'
+                        : transactions.length
+                          ? 'Nenhum resultado'
+                          : 'Seu histórico começa aqui'}
+                  </h3>
+                  <p>
+                    {status === 'error'
+                      ? 'Tente carregar os dados novamente.'
+                      : transactions.length
+                        ? 'Experimente outra busca ou filtro.'
+                        : 'Registre sua primeira receita ou despesa.'}
+                  </p>
+                </div>
+              )}
+              <footer className="panel-footer">
+                {filtered.length} de {transactions.length} registros{' '}
+                <span>Valores em BRL</span>
+              </footer>
+            </section>
+            <aside className="right-column">
+              <section className="panel" id="new-transaction">
+                <div className="section-heading">
+                  <div>
+                    <h2>Novo registro</h2>
+                    <p>Atualize seu controle financeiro.</p>
                   </div>
-                ) : (
-                  filtradas.map(t => (
-                    <div className="trans-item" key={t.id}>
-                      <div className="trans-left">
-                        <div
-                          className="trans-dot"
+                </div>
+                <div className="type-toggle">
+                  {['DESPESA', 'RECEITA'].map((value) => (
+                    <button
+                      key={value}
+                      aria-pressed={type === value}
+                      className={type === value ? 'selected' : ''}
+                      onClick={() => setType(value)}
+                    >
+                      {value === 'DESPESA' ? '↑ Despesa' : '↓ Receita'}
+                    </button>
+                  ))}
+                </div>
+                <form onSubmit={add}>
+                  <label>
+                    Descrição
+                    <input
+                      ref={descriptionRef}
+                      name="descricao"
+                      placeholder="Ex.: Mercado da semana"
+                      required
+                      maxLength={200}
+                      pattern=".*\S.*"
+                    />
+                  </label>
+                  <div className="form-row">
+                    <label>
+                      Valor (R$)
+                      <input
+                        name="valor"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        placeholder="0,00"
+                        required
+                      />
+                    </label>
+                    <label>
+                      Data
+                      <input
+                        name="data"
+                        type="date"
+                        defaultValue={today()}
+                        required
+                      />
+                    </label>
+                  </div>
+                  <label>
+                    Categoria
+                    <input
+                      name="categoria"
+                      placeholder="Ex.: Alimentação"
+                      maxLength={100}
+                    />
+                  </label>
+                  {formError && (
+                    <div className="notice error" role="alert">
+                      {formError}
+                    </div>
+                  )}
+                  {success && (
+                    <div className="notice success" role="status">
+                      {success}
+                    </div>
+                  )}
+                  <button className="primary full" disabled={busy}>
+                    {busy ? 'Salvando…' : '＋ Registrar transação'}
+                  </button>
+                </form>
+              </section>
+              <section className="panel category-panel">
+                <h2>Despesas por categoria</h2>
+                <p>Onde seu dinheiro está indo.</p>
+                {categories.length ? (
+                  categories.map(([label, value]) => (
+                    <div className="category" key={label}>
+                      <div>
+                        <span>{label}</span>
+                        <strong>{money(value)}</strong>
+                      </div>
+                      <div className="bar-track">
+                        <span
                           style={{
-                            background:
-                              t.tipo === 'RECEITA'
-                                ? '#10b981'
-                                : '#ef4444'
+                            width: `${expenses ? (value / expenses) * 100 : 0}%`,
                           }}
                         />
-
-                        <div>
-                          <div className="trans-desc">
-                            {t.descricao}
-                          </div>
-
-                          <div className="trans-meta">
-                            {t.categoria} • {t.data}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div
-                        className="trans-val"
-                        style={{
-                          color:
-                            t.tipo === 'RECEITA'
-                              ? '#10b981'
-                              : '#ef4444'
-                        }}
-                      >
-                        {t.tipo === 'RECEITA' ? '+' : '-'}
-                        {fmt(t.valor)}
                       </div>
                     </div>
                   ))
+                ) : (
+                  <p className="category-empty">
+                    Suas categorias aparecerão após registrar uma despesa.
+                  </p>
                 )}
-              </div>
-            </div>
+              </section>
+            </aside>
           </div>
+          <footer className="dashboard-footer">
+            FinanceApp <span>Um passo de cada vez, no controle.</span>
+          </footer>
         </div>
-      </div>
-    </>
+      </main>
+    </div>
   )
 }

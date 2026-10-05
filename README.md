@@ -1,87 +1,47 @@
-# 💰 FinanceApp — Front-end
+# FinanceApp
 
-Interface web moderna para gerenciamento de finanças pessoais, desenvolvida com **React** e integrada à [FinanceApp API](https://github.com/LMirandaC07/financeiro-api).
+Frontend React do FinanceApp, com tema escuro, detalhes em verde e layout responsivo.
 
-## 🚀 Tecnologias
+## Funcionalidades
+- Cadastro e login integrados à API existente.
+- Resumo de saldo, receitas e despesas.
+- Registro de transações, com mensagens de sucesso e erro.
+- Busca por descrição/categoria e filtros por tipo.
+- Despesas agrupadas por categoria, calculadas a partir dos registros retornados.
+- Sessão encerrada em respostas 401; falhas de conexão permitem nova tentativa.
 
-- **React 18**
-- **Vite** — bundler e servidor de desenvolvimento
-- **React Router DOM** — navegação entre páginas
-- **Axios** — requisições HTTP
-- **CSS-in-JS** — estilização inline com design system próprio
-- **Google Fonts** — tipografia (Syne + DM Sans)
+## Executar
+Requer Node.js compatível com Vite 8 (22.12+ ou 24 LTS) e npm.
 
-## ✨ Funcionalidades
-
-- ✅ Tela de cadastro de usuário
-- ✅ Tela de login com autenticação JWT
-- ✅ Dashboard com resumo financeiro (receitas, despesas, saldo)
-- ✅ Listagem de transações com filtros por tipo
-- ✅ Formulário para adicionar receitas e despesas
-- ✅ Logout e proteção de rotas autenticadas
-- ✅ Design responsivo dark premium
-
-## 🎨 Design
-
-Interface com tema **dark premium**, desenvolvida com foco em UX/UI:
-
-- Layout dividido em duas colunas nas telas de auth
-- Dashboard com cards de KPI e lista de transações
-- Tipografia expressiva com Syne (display) e DM Sans (corpo)
-- Paleta dourada `#c9a844` como cor de destaque
-- Feedback visual em tempo real (loading, erros)
-
-## 📁 Estrutura
-
-```
-src/
-├── pages/
-│   ├── Login.jsx       # Tela de login
-│   ├── Register.jsx    # Tela de cadastro
-│   └── Dashboard.jsx   # Painel principal
-├── App.jsx             # Rotas da aplicação
-└── main.jsx            # Ponto de entrada
-```
-
-## ⚙️ Como rodar localmente
-
-### Pré-requisitos
-- Node.js 18+
-- A [FinanceApp API](https://github.com/LMirandaC07/financeiro-api) rodando localmente
-
-### Passos
-
-1. Clone o repositório:
-```bash
-git clone https://github.com/LMirandaC07/financeiro-front.git
-cd financeiro-front
-```
-
-2. Instale as dependências:
-```bash
-npm install
-```
-
-3. Inicie o servidor de desenvolvimento:
-```bash
+```sh
+npm ci
 npm run dev
 ```
 
-A aplicação estará disponível em `http://localhost:5173`
+Copie `.env.example` para `.env` para alterar o endereço do backend. A variável é `VITE_API_URL`. Reinicie o servidor ao alterar a configuração. A API precisa permitir a origem do frontend em sua configuração de CORS.
 
-## 🌐 Deploy
-
-O front-end está deployado na **Vercel**:
-```
-https://financeiro-front-azure.vercel.app
+```sh
+npm run lint
+npm run build
 ```
 
-## 🔗 Back-end
+## Integração mantida
+- POST /api/auth/login: email, senha.
+- POST /api/auth/register: nome, email, senha.
+- GET /api/transacoes/resumo: totalReceitas, totalDespesas, saldo.
+- GET /api/transacoes: lista de transações.
+- POST /api/transacoes: descricao, valor, tipo, categoria, data.
 
-O back-end desta aplicação está disponível em:
-- Repositório: [financeiro-api](https://github.com/LMirandaC07/financeiro-api)
-- Deploy: [financeiro-api-production-aa9b.up.railway.app](https://financeiro-api-production-aa9b.up.railway.app)
+Login/cadastro esperam token e nome na resposta. As chamadas autenticadas enviam Authorization: Bearer token. O armazenamento da sessão segue o projeto original, usando localStorage.
 
----
+## Estrutura
+- src/components/AuthForm.jsx: formulário compartilhado entre login e cadastro.
+- src/components/Brand.jsx: identidade visual.
+- src/api.js: cliente Axios, sessão e mensagens de erro.
+- src/pages/Dashboard.jsx: resumo, filtros, formulário e categorias.
+- src/index.css: tema, componentes e adaptações para telas pequenas.
 
-Desenvolvido por **Luis Miranda** · [LinkedIn](https://www.linkedin.com/in/gustavomirandac/)
+## Verificação desta reformulação
+A sintaxe dos oito módulos JS/JSX foi validada com Babel. Não foi possível instalar dependências devido a EPERM no runtime Windows, nem abrir a prévia local no navegador. Build Vite, ESLint, verificação visual e integração com backend real permanecem pendentes. Nenhuma alteração foi publicada no GitHub ou na Vercel.
+
+As estatísticas correspondem a todos os registros retornados pela API, sem filtro mensal. Não há edição/exclusão nesta versão, nem novos endpoints de backend.
