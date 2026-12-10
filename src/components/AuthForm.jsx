@@ -120,6 +120,11 @@ export default function AuthForm({ register = false }) {
                   ? 'Criar minha conta →'
                   : 'Entrar na conta →'}
             </button>
+            {busy && (
+              <p className="auth-switch" role="status">
+                A primeira conexão após um período sem uso pode levar cerca de um minuto.
+              </p>
+            )}
           </form>
           <p className="auth-switch">
             {register ? 'Já tem uma conta?' : 'Ainda não tem uma conta?'}{' '}
