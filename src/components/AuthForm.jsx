@@ -39,39 +39,32 @@ export default function AuthForm({ register = false }) {
       <section className="auth-story">
         <Brand />
         <div className="story-copy">
-          <span className="eyebrow">MENOS COMPLICAÇÃO. MAIS CONTROLE.</span>
           <h1>
-            Seu dinheiro.
-            <br />
-            Uma visão <em>mais clara.</em>
+            Suas finanças<br />
+            <em>em um só lugar.</em>
           </h1>
           <p>
             Organize receitas e despesas e acompanhe seu saldo em um só lugar.
           </p>
           <div className="story-art" aria-hidden="true">
             <div className="art-heading">
-              Uma rotina mais organizada <span>↗</span>
+              Visão geral <span>↗</span>
             </div>
             <div className="art-bars">
               {[35, 52, 44, 65, 58, 80, 72, 95].map((height, index) => (
                 <span key={index} style={{ height: `${height}%` }} />
               ))}
             </div>
-            <div className="art-foot">
-              REGISTRE <span>ACOMPANHE</span> PLANEJE
-            </div>
           </div>
         </div>
-        <small>Clareza para suas próximas decisões.</small>
       </section>
       <section className="auth-panel">
         <div className="auth-form">
-          <span className="eyebrow">SUAS FINANÇAS, NO SEU RITMO</span>
-          <h2>{register ? 'Comece por aqui.' : 'Bom ter você de volta.'}</h2>
+          <h2>{register ? 'Crie sua conta' : 'Entre na sua conta'}</h2>
           <p>
             {register
               ? 'Crie sua conta para organizar sua vida financeira.'
-              : 'Entre na sua conta para acompanhar suas finanças.'}
+              : 'Acesse seu painel financeiro.'}
           </p>
           <form onSubmit={submit}>
             {register && (
@@ -134,9 +127,7 @@ export default function AuthForm({ register = false }) {
               {register ? 'Entrar' : 'Cadastre-se'}
             </Link>
           </p>
-          <div className="auth-note">
-            Seu controle financeiro começa com um registro.
-          </div>
+          <Link className="demo-link" to="/demo">Explorar demonstração</Link>
         </div>
       </section>
     </main>

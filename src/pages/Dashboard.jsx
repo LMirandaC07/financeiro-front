@@ -16,10 +16,17 @@ const dateLabel = (value) => {
     .split('-')
   return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : 'Sem data'
 }
-export default function Dashboard() {
+const demoTransactions = [
+  { id: 'salary', descricao: 'Salário', valor: 5400, categoria: 'Trabalho', tipo: 'RECEITA', data: '2026-05-05' },
+  { id: 'rent', descricao: 'Aluguel', valor: 1650, categoria: 'Moradia', tipo: 'DESPESA', data: '2026-05-07' },
+  { id: 'groceries', descricao: 'Mercado da semana', valor: 268.75, categoria: 'Alimentação', tipo: 'DESPESA', data: '2026-05-09' },
+  { id: 'transport', descricao: 'Transporte', valor: 153.80, categoria: 'Mobilidade', tipo: 'DESPESA', data: '2026-05-10' },
+]
+
+export default function Dashboard({ demo = false }) {
   const [summary, setSummary] = useState(null)
-  const [transactions, setTransactions] = useState([])
-  const [status, setStatus] = useState('loading')
+  const [transactions, setTransactions] = useState(demo ? demoTransactions : [])
+  const [status, setStatus] = useState(demo ? 'ready' : 'loading')
   const [error, setError] = useState('')
   const [formError, setFormError] = useState('')
   const [success, setSuccess] = useState('')
@@ -29,16 +36,15 @@ export default function Dashboard() {
   const [query, setQuery] = useState('')
   const descriptionRef = useRef(null)
   const navigate = useNavigate()
-  const name = localStorage.getItem('nome') || 'Você'
+  const name = demo ? 'Visitante' : localStorage.getItem('nome') || 'Você'
   const load = useCallback(
     async (signal) => {
-      setStatus('loading')
-      setError('')
       try {
         const [r, t] = await Promise.all([
           api.get('/api/transacoes/resumo', { signal }),
           api.get('/api/transacoes', { signal }),
         ])
+        if (signal?.aborted) return
         setSummary(r.data)
         setTransactions(Array.isArray(t.data) ? t.data : [])
         setStatus('ready')
@@ -58,14 +64,22 @@ export default function Dashboard() {
     [navigate],
   )
   useEffect(() => {
+    if (demo) return
     if (!localStorage.getItem('token')) {
       navigate('/')
       return
     }
     const controller = new AbortController()
-    load(controller.signal)
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void load(controller.signal)
+    })
     return () => controller.abort()
-  }, [load, navigate])
+  }, [demo, load, navigate])
+  function refresh() {
+    setStatus('loading')
+    setError('')
+    return load()
+  }
   async function add(event) {
     event.preventDefault()
     const form = event.currentTarget
@@ -74,15 +88,20 @@ export default function Dashboard() {
     setFormError('')
     setSuccess('')
     try {
-      await api.post('/api/transacoes', {
+      const transaction = {
         ...fields,
         descricao: fields.descricao.trim(),
         valor: Number(fields.valor),
         tipo: type,
-      })
+      }
+      if (demo) {
+        setTransactions((items) => [...items, { ...transaction, id: crypto.randomUUID() }])
+      } else {
+        await api.post('/api/transacoes', transaction)
+      }
       form.reset()
       setSuccess('Transação registrada com sucesso.')
-      await load()
+      if (!demo) await refresh()
     } catch (err) {
       if (err.response?.status === 401) {
         clearSession()
@@ -111,6 +130,12 @@ export default function Dashboard() {
   const expenses = transactions
     .filter((t) => t.tipo === 'DESPESA')
     .reduce((sum, t) => sum + Number(t.valor), 0)
+  const income = transactions
+    .filter((t) => t.tipo === 'RECEITA')
+    .reduce((sum, t) => sum + Number(t.valor), 0)
+  const totals = demo
+    ? { saldo: income - expenses, totalReceitas: income, totalDespesas: expenses }
+    : summary
   const categories = Object.entries(
     transactions
       .filter((t) => t.tipo === 'DESPESA')
@@ -118,7 +143,7 @@ export default function Dashboard() {
         const key = t.categoria || 'Sem categoria'
         groups[key] = (groups[key] || 0) + Number(t.valor)
         return groups
-      }, {}),
+      }, Object.create(null)),
   )
     .sort((a, b) => b[1] - a[1])
     .slice(0, 4)
@@ -126,8 +151,7 @@ export default function Dashboard() {
     <div className="app-layout">
       <aside className="sidebar">
         <Brand />
-        <span className="eyebrow sidebar-caption">SEU ESPAÇO</span>
-        <a className="nav-active" href="#overview">
+        <a href="#overview">
           ▦ <span>Visão geral</span>
         </a>
         <a href="#transactions">
@@ -144,10 +168,10 @@ export default function Dashboard() {
           </div>
           <button
             onClick={() => {
-              clearSession()
+              if (!demo) clearSession()
               navigate('/')
             }}
-            aria-label="Sair da conta"
+            aria-label={demo ? 'Sair da demonstração' : 'Sair da conta'}
           >
             ↪
           </button>
@@ -156,7 +180,7 @@ export default function Dashboard() {
       <main className="dashboard" id="overview">
         <header className="topbar">
           <span>
-            Meu painel <span className="muted">/ Visão geral</span>
+            {demo ? 'Demonstração' : 'Meu painel'}
           </span>
           <span className="date">
             {new Intl.DateTimeFormat('pt-BR', {
@@ -167,13 +191,13 @@ export default function Dashboard() {
           </span>
         </header>
         <div className="dashboard-content">
+          {demo && (
+            <p className="notice demo-notice">Dados fictícios. Os registros desta demonstração são descartados ao sair.</p>
+          )}
           <div className="page-heading">
             <div>
-              <span className="eyebrow">CADA REGISTRO CONTA</span>
-              <h1>Suas finanças, em perspectiva.</h1>
-              <p>
-                Olá, {name.split(' ')[0]}. Acompanhe o que entra e o que sai.
-              </p>
+              <h1>Visão geral</h1>
+              <p>Olá, {name.split(' ')[0]}.</p>
             </div>
             <button
               className="primary"
@@ -190,7 +214,7 @@ export default function Dashboard() {
           </div>
           {error && (
             <div className="notice error" role="alert">
-              {error} <button onClick={() => load()}>Tentar novamente</button>
+              {error} <button onClick={refresh}>Tentar novamente</button>
             </div>
           )}
           <section
@@ -199,9 +223,9 @@ export default function Dashboard() {
             aria-busy={status === 'loading'}
           >
             {[
-              ['Saldo disponível', summary?.saldo, 'balance', '↗'],
-              ['Receitas', summary?.totalReceitas, 'income', '↓'],
-              ['Despesas', summary?.totalDespesas, 'expense', '↑'],
+              ['Saldo disponível', totals?.saldo, 'balance', '↗'],
+              ['Receitas', totals?.totalReceitas, 'income', '↓'],
+              ['Despesas', totals?.totalDespesas, 'expense', '↑'],
             ].map(([label, value, className, icon]) => (
               <article className={`summary-card ${className}`} key={label}>
                 <div className="summary-top">
@@ -226,7 +250,6 @@ export default function Dashboard() {
                   <h2>Suas transações</h2>
                   <p>Um histórico das suas movimentações.</p>
                 </div>
-                <span className="counter">{transactions.length} registros</span>
               </div>
               <div className="transaction-tools">
                 <div className="filter-group" aria-label="Filtrar por tipo">
@@ -425,9 +448,6 @@ export default function Dashboard() {
               </section>
             </aside>
           </div>
-          <footer className="dashboard-footer">
-            FinanceApp <span>Um passo de cada vez, no controle.</span>
-          </footer>
         </div>
       </main>
     </div>

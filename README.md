@@ -1,6 +1,6 @@
 # FinanceApp
 
-Frontend React do FinanceApp, com tema escuro, detalhes em verde e layout responsivo.
+Frontend React do FinanceApp, com tema claro e layout responsivo.
 
 ## Funcionalidades
 - Cadastro e login integrados à API existente.
@@ -9,6 +9,7 @@ Frontend React do FinanceApp, com tema escuro, detalhes em verde e layout respon
 - Busca por descrição/categoria e filtros por tipo.
 - Despesas agrupadas por categoria, calculadas a partir dos registros retornados.
 - Sessão encerrada em respostas 401; falhas de conexão permitem nova tentativa.
+- Demonstração em `/demo`, com dados fictícios e registros descartados ao sair.
 
 ## Executar
 Requer Node.js compatível com Vite 8 (22.12+ ou 24 LTS) e npm.
@@ -41,7 +42,7 @@ Login/cadastro esperam token e nome na resposta. As chamadas autenticadas enviam
 - src/pages/Dashboard.jsx: resumo, filtros, formulário e categorias.
 - src/index.css: tema, componentes e adaptações para telas pequenas.
 
-## Verificação desta reformulação
-A sintaxe dos oito módulos JS/JSX foi validada com Babel. Não foi possível instalar dependências devido a EPERM no runtime Windows, nem abrir a prévia local no navegador. Build Vite, ESLint, verificação visual e integração com backend real permanecem pendentes. Nenhuma alteração foi publicada no GitHub ou na Vercel.
+## Hospedagem
+Na Vercel, use o preset Vite com saída em `dist`. O arquivo `vercel.json` permite abrir as rotas React diretamente. Para acessar contas reais, configure `VITE_API_URL` com a origem HTTPS da API e permita o domínio do front-end no CORS do backend.
 
 As estatísticas correspondem a todos os registros retornados pela API, sem filtro mensal. Não há edição/exclusão nesta versão, nem novos endpoints de backend.
